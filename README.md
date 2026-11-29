@@ -74,7 +74,7 @@ agent-harness doctor            # confirm it picked up your settings
 | **DeepSeek** (default) | `DEEPSEEK_API_KEY`. Optional: `DEEPSEEK_MODEL` (default `deepseek-flash`) |
 | **OpenAI, or any OpenAI-compatible API** (Groq, OpenRouter, Together, vLLM, LiteLLM...) | `AGENT_MODEL_PROVIDER=openai-compatible`, `AGENT_MODEL`, `AGENT_MODEL_BASE_URL`, `AGENT_MODEL_API_KEY`, and build the model with `model_from_env()` |
 | **Ollama** (free, runs locally) | as above, with `AGENT_MODEL_BASE_URL=http://localhost:11434/v1` and no key |
-| **Claude (Anthropic)** | `pip install agent-harness-sdk[anthropic]`, then `AGENT_MODEL_PROVIDER=anthropic` and optionally `AGENT_MODEL` (default `claude-haiku-5-5`). The key is `ANTHROPIC_API_KEY`, or no key at all with workload identity federation from CI |
+| **Claude (Anthropic)** | `pip install "agent-harness-sdk[anthropic] @ git+https://github.com/debanjan0212/agent-harness-sdk"` (it is not on PyPI, so a plain `pip install agent-harness-sdk` would fetch whatever someone else publishes under that name), then `AGENT_MODEL_PROVIDER=anthropic` and optionally `AGENT_MODEL` (default `claude-haiku-5-5`). The key is `ANTHROPIC_API_KEY`, or no key at all with workload identity federation from CI |
 | **Bedrock, Vertex, Azure OpenAI** | install that provider's LangChain package and pass it in: `LangChainChatModel(...)` |
 
 The model must support tool calling. Incident Commander uses DeepSeek as soon as `DEEPSEEK_API_KEY` is set, and its offline playbook otherwise.
@@ -82,13 +82,14 @@ The model must support tool calling. Incident Commander uses DeepSeek as soon as
 ### Step 4: see the telemetry in Grafana (on your laptop)
 
 ```bash
+echo "IC_API_TOKEN=$(openssl rand -hex 32)" >> .env                         # the API's bearer token
 docker compose --env-file .env -f deploy/docker-compose.yaml up --build     # or: make up
 ```
 
-This starts Incident Commander and Grafana's all-in-one LGTM image (OpenTelemetry Collector, Tempo, Loki and Prometheus). Then:
+This starts Incident Commander and Grafana's all-in-one LGTM image (OpenTelemetry Collector, Tempo, Loki and Prometheus). Every API route except `/healthz` needs `Authorization: Bearer <IC_API_TOKEN>`; compose refuses to start without it. Then:
 
-1. Open **http://localhost:8080/docs** and send a test alert with `POST /webhooks/alertmanager`, or use the `curl` in the [Incident Commander README](examples/incident_commander/README.md).
-2. Approve it: `GET /approvals`, then `POST /incidents/<id>/approve`.
+1. Open **http://localhost:8080/docs**, click **Authorize** and paste the token, then send a test alert with `POST /webhooks/alertmanager`, or use the `curl` in the [Incident Commander README](examples/incident_commander/README.md).
+2. Approve it: `GET /approvals`, then `POST /incidents/<id>/approve`. The approval is recorded as `IC_REVIEWER` (default `operator`).
 3. Open Grafana at **http://localhost:3000** (user `admin`, password `admin`). Go to Explore and pick Tempo for traces, Loki for logs or Prometheus for metrics. Data shows up within a minute.
 
 To send telemetry from your own app or another backend, set `OTEL_EXPORTER_OTLP_ENDPOINT` to any OTLP/HTTP endpoint: `http://localhost:4318` for the stack above, or your OpenTelemetry Collector, Grafana Alloy, the Datadog Agent with OTLP turned on, Honeycomb or Elastic. If your vendor needs a key, put it in `OTEL_EXPORTER_OTLP_HEADERS` (for example `x-honeycomb-team=<key>`).
@@ -123,6 +124,7 @@ docker build -t <your-registry>/incident-commander:0.1.0 . && docker push <your-
 
 kubectl create namespace incident-commander
 kubectl -n incident-commander create secret generic incident-commander \
+  --from-literal=IC_API_TOKEN="$(openssl rand -hex 32)" --from-literal=IC_REVIEWER=<your-name> \
   --from-literal=DEEPSEEK_API_KEY=<key> \
   --from-literal=HARNESS_API_KEY=<token> --from-literal=HARNESS_DEFAULT_ORG_ID=<org> --from-literal=HARNESS_DEFAULT_PROJECT_ID=<project>
 
@@ -132,10 +134,12 @@ helm install ic deploy/helm/incident-commander -n incident-commander \
   --set env.OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318
 ```
 
-Then send alerts to it. Add a webhook receiver to your Alertmanager with the URL
-`http://ic.incident-commander.svc/webhooks/alertmanager`. With the Prometheus Operator you can use `--set alertmanager.enabled=true` instead, but by default the operator only routes alerts from the same namespace to it.
+The pod will not start without `IC_API_TOKEN`: the image listens on all interfaces, and anyone who can reach the port could otherwise approve a rollback or spend model credit.
 
-Approvals: `kubectl -n incident-commander port-forward svc/ic 8080:80`, then use http://localhost:8080/docs.
+Then send alerts to it. Add a webhook receiver to your Alertmanager with the URL
+`http://ic.incident-commander.svc/webhooks/alertmanager` and the token as its bearer credentials (`http_config: {authorization: {credentials: <IC_API_TOKEN>}}`, or `credentials_file`). With the Prometheus Operator you can use `--set alertmanager.enabled=true` instead, which reads the token from the same secret, but by default the operator only routes alerts from the same namespace to it.
+
+Approvals: `kubectl -n incident-commander port-forward svc/ic 8080:80`, then use http://localhost:8080/docs with **Authorize**.
 
 ### All settings
 
@@ -148,7 +152,8 @@ Approvals: `kubectl -n incident-commander port-forward svc/ic 8080:80`, then use
 | `HARNESS_API_KEY`, `HARNESS_DEFAULT_ORG_ID`, `HARNESS_DEFAULT_PROJECT_ID`, `HARNESS_ROLLBACK_PIPELINE`, `HARNESS_BASE_URL` | Harness.io |
 | `PROMETHEUS_URL`, `LOKI_URL`, `NOTIFY_WEBHOOK_URL` | the observability and notification tools |
 | `LOG_LEVEL`, `LOG_FORMAT` | Incident Commander logs: `TRACE` to `FATAL`; `text` or `json` |
-| `IC_SOURCE`, `IC_SCENARIO`, `IC_DB`, `PORT`, `HOST` | Incident Commander: `live` or demo data, which demo, SQLite file, HTTP port, listen address (`0.0.0.0`; set `127.0.0.1` to keep it local) |
+| `IC_SOURCE`, `IC_SCENARIO`, `IC_DB`, `PORT`, `HOST` | Incident Commander: `live` or demo data, which demo, SQLite file, HTTP port, listen address (`127.0.0.1`; the container image sets `0.0.0.0`) |
+| `IC_API_TOKEN`, `IC_REVIEWER` | Incident Commander API: the bearer token every route except `/healthz` needs (required unless `HOST` is `127.0.0.1`), and the name approvals made through the API are recorded under (default `operator`) |
 
 ### Something not working?
 

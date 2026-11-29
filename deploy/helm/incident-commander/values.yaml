@@ -15,7 +15,8 @@ env:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
   DEPLOYMENT_ENVIRONMENT: prod
 
-# Secret with DEEPSEEK_API_KEY / HARNESS_API_KEY / HARNESS_DEFAULT_ORG_ID / HARNESS_DEFAULT_PROJECT_ID.
+# Secret with IC_API_TOKEN (required: the pod will not start without it) and optionally
+# DEEPSEEK_API_KEY / HARNESS_API_KEY / HARNESS_DEFAULT_ORG_ID / HARNESS_DEFAULT_PROJECT_ID / IC_REVIEWER.
 # Create it yourself, or with External Secrets from Vault / AWS / GCP / Azure.
 existingSecret: incident-commander
 
@@ -29,6 +30,7 @@ resources:
   limits: {memory: 512Mi}
 
 alertmanager:
-  # Adds an AlertmanagerConfig (Prometheus Operator) that sends firing alerts to the webhook.
+  # Adds an AlertmanagerConfig (Prometheus Operator) that sends firing alerts to the webhook,
+  # with IC_API_TOKEN from existingSecret as the bearer token.
   enabled: false
   matchers: [{name: severity, value: critical, matchType: "="}]

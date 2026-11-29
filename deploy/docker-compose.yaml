@@ -1,6 +1,7 @@
 # Incident Commander + Grafana LGTM (OTel collector, Tempo, Loki, Prometheus/Mimir, Grafana) in one command:
 #   docker compose -f deploy/docker-compose.yaml up --build
 # Grafana: http://localhost:3000 (admin/admin)   API: http://localhost:8080/docs
+# Needs IC_API_TOKEN in .env or the shell (e.g. from `openssl rand -hex 32`); send it as "Authorization: Bearer <token>".
 services:
   lgtm:
     image: grafana/otel-lgtm:latest
@@ -8,13 +9,15 @@ services:
 
   incident-commander:
     build: {context: .., dockerfile: Dockerfile}
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     depends_on: [lgtm]
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
       OTEL_SERVICE_NAME: incident-commander
       DEPLOYMENT_ENVIRONMENT: local
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      IC_API_TOKEN: ${IC_API_TOKEN:?set IC_API_TOKEN, for example to the output of openssl rand -hex 32}
+      IC_REVIEWER: ${IC_REVIEWER:-operator}
       # Leave DEEPSEEK_API_KEY empty to run with the offline playbook brain.
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       # IC_SOURCE=live + the URLs below to investigate your real stack instead of the demo fixture.

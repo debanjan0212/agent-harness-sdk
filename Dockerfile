@@ -8,7 +8,8 @@ RUN pip install ".[server,mcp]"
 COPY examples/incident_commander ./incident_commander
 RUN useradd -r -u 10001 app && mkdir /data && chown app /data
 USER 10001
-ENV IC_DB=/data/incidents.db LOG_FORMAT=json LOG_LEVEL=INFO PORT=8080
+# HOST=0.0.0.0 so the port is reachable from outside the container; the server then requires IC_API_TOKEN
+ENV IC_DB=/data/incidents.db LOG_FORMAT=json LOG_LEVEL=INFO PORT=8080 HOST=0.0.0.0
 EXPOSE 8080
 HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"
 CMD ["python", "-m", "incident_commander", "serve"]
