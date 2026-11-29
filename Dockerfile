@@ -1,10 +1,13 @@
 # Incident Commander: the reference product built on agent-harness-sdk.
 FROM python:3.15-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+# Debian security fixes published after the base image was built
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY agent_harness_sdk ./agent_harness_sdk
-RUN pip install ".[server,mcp]"
+# pip is only needed to install. Removing it also removes the old urllib3, msgpack and setuptools it vendors.
+RUN pip install ".[server,mcp]" && pip uninstall -y pip
 COPY examples/incident_commander ./incident_commander
 RUN useradd -r -u 10001 app && mkdir /data && chown app /data
 USER 10001
