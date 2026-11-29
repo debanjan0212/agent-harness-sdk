@@ -38,9 +38,11 @@ def serve(port: int) -> int:
 
     from .server import create_app
 
-    # All interfaces by default: this is the container entrypoint and the Service has to reach it.
-    # Set HOST=127.0.0.1 to keep it local.
-    host = os.getenv("HOST", "0.0.0.0")  # nosec B104
+    # Local by default. The container image sets HOST=0.0.0.0, which is only allowed with a token,
+    # because whoever reaches the port can approve a rollback and spend model credit.
+    host = os.getenv("HOST", "127.0.0.1")
+    if host not in ("127.0.0.1", "::1", "localhost") and not os.getenv("IC_API_TOKEN"):
+        sys.exit("refusing to listen on %s without IC_API_TOKEN; set it, or HOST=127.0.0.1" % host)
     uvicorn.run(create_app(), host=host, port=port, log_config=None)
     return 0
 

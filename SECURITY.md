@@ -19,6 +19,19 @@ wrong or manipulated ([`agent_harness_sdk/guardrails.py`](agent_harness_sdk/guar
 - **Budgets.** Hard limits on steps, tool calls, tokens, output size and run time.
 - **Everything is recorded** as OpenTelemetry traces, logs, metrics and events.
 
+## Incident Commander API
+
+The example HTTP API ([`examples/incident_commander/server.py`](examples/incident_commander/server.py)) can roll
+back a release and spends model credit on every alert, so:
+
+- **It listens on `127.0.0.1` by default.** Any other `HOST` (the container image sets `0.0.0.0`) is refused unless
+  `IC_API_TOKEN` is set.
+- **With `IC_API_TOKEN` set, every route except `/healthz` needs `Authorization: Bearer <token>`**, compared in
+  constant time. That includes the Alertmanager webhook, so give Alertmanager the token in `http_config.authorization`
+  (the Helm chart's `alertmanager.enabled=true` does this from the same secret).
+- **Approvals are recorded under the server's `IC_REVIEWER`** (default `operator`), never under a name the caller
+  sends. One token means one identity; run one deployment per approving team if you need to tell people apart.
+
 The test suite and the offline demos cover a bad release, an incident with no
 safe fix, and a prompt injection hidden in the logs.
 
@@ -36,7 +49,7 @@ push to `main`, every pull request and once a week:
 | Container image | Trivy | a critical issue with a fix; everything else is recorded in the Security tab |
 | Static analysis | CodeQL, `security-extended` | results appear in the Security tab |
 
-Suppressions are rare and each one says why: two `# nosec` comments in the
+Suppressions are rare and each one says why: one `# nosec` comment in the
 Incident Commander example and one entry in `.gitleaks.toml` for made-up test
 credentials.
 

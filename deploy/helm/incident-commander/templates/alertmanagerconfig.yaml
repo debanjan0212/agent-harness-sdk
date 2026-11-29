@@ -13,4 +13,8 @@ spec:
       webhookConfigs:
         - url: "http://{{ .Release.Name }}.{{ .Release.Namespace }}.svc/webhooks/alertmanager"
           sendResolved: false
+          {{- with .Values.existingSecret }}
+          httpConfig:
+            authorization: {type: Bearer, credentials: {name: {{ . }}, key: IC_API_TOKEN}}
+          {{- end }}
 {{- end }}

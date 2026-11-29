@@ -54,8 +54,9 @@ def test_api_flow_with_human_approval():
     async def go():
         approvals = PendingApprovals(timeout_s=10)
         source = FixtureSource("bad-deploy")
-        app = create_app(IncidentCommander(source=source, approver=approvals), approvals)
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://ic") as c:
+        app = create_app(IncidentCommander(source=source, approver=approvals), approvals, "t0k", "debanjan")
+        auth = {"authorization": "Bearer t0k"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://ic", headers=auth) as c:
             r = await c.post("/webhooks/alertmanager", json={"alerts": [source.alert]})
             assert r.json() == {"accepted": 1}
             for _ in range(200):
@@ -65,7 +66,8 @@ def test_api_flow_with_human_approval():
                 await asyncio.sleep(0.01)
             assert pending[0]["action"] == "rollback_deploy"
             iid = pending[0]["incident"]
-            assert (await c.post("/incidents/" + iid + "/approve", json={"by": "debanjan"})).status_code == 200
+            # the server's reviewer is recorded, not the name in the body
+            assert (await c.post("/incidents/" + iid + "/approve", json={"by": "mallory"})).status_code == 200
             for _ in range(200):
                 inc = (await c.get("/incidents/" + iid)).json()
                 if inc["status"] != "investigating":
@@ -77,6 +79,46 @@ def test_api_flow_with_human_approval():
     inc, pm, source = asyncio.run(go())
     assert inc["status"] == "mitigated" and source.actions
     assert any(e["detail"] == "approved by debanjan" for e in inc["timeline"]) and "# Postmortem draft" in pm
+
+
+@pytest.mark.skipif(importlib.util.find_spec("fastapi") is None, reason="fastapi not installed")
+def test_api_needs_the_bearer_token():
+    import httpx
+    from incident_commander.server import create_app
+
+    async def go():
+        approvals = PendingApprovals(timeout_s=10)
+        app = create_app(IncidentCommander(source=FixtureSource("bad-deploy"), approver=approvals), approvals, "t0k")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://ic") as c:
+            calls = [
+                ("POST", "/webhooks/alertmanager", {"alerts": []}),
+                ("POST", "/incidents", {"labels": {}}),
+                ("GET", "/incidents", None),
+                ("GET", "/incidents/x", None),
+                ("GET", "/incidents/x/postmortem", None),
+                ("GET", "/approvals", None),
+                ("POST", "/incidents/x/approve", {}),
+                ("POST", "/incidents/x/deny", {}),
+            ]
+            codes = set()
+            for method, path, body in calls:
+                for headers in ({}, {"authorization": "Bearer wrong"}, {"authorization": "Basic t0k"}):
+                    codes.add((await c.request(method, path, json=body, headers=headers)).status_code)
+            ok = await c.get("/approvals", headers={"authorization": "Bearer t0k"})
+            return codes, ok.status_code, (await c.get("/healthz")).status_code, len(approvals.pending)
+
+    codes, ok, health, pending = asyncio.run(go())
+    assert codes == {401} and ok == 200 and health == 200 and pending == 0
+
+
+@pytest.mark.skipif(importlib.util.find_spec("uvicorn") is None, reason="uvicorn not installed")
+def test_serve_refuses_public_host_without_token(monkeypatch):
+    from incident_commander.__main__ import serve
+
+    monkeypatch.setenv("HOST", "0.0.0.0")
+    monkeypatch.delenv("IC_API_TOKEN", raising=False)
+    with pytest.raises(SystemExit, match="IC_API_TOKEN"):
+        serve(8080)
 
 
 def test_store_refuses_unknown_columns():

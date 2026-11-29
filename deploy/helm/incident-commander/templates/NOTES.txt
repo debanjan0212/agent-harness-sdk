@@ -5,4 +5,6 @@ Incident Commander is running.
 
 Point Alertmanager at http://{{ .Release.Name }}.{{ .Release.Namespace }}.svc/webhooks/alertmanager
 (or set alertmanager.enabled=true with the Prometheus Operator).
-Pending approvals: GET /approvals, then POST /incidents/<id>/approve {"by": "you"}.
+Every route except /healthz needs "Authorization: Bearer <IC_API_TOKEN from the {{ .Values.existingSecret }} secret>".
+Pending approvals: GET /approvals, then POST /incidents/<id>/approve {"comment": "..."}.
+Approvals are recorded as IC_REVIEWER (default "operator"), not as a name in the request.
